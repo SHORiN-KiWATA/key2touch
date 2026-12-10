@@ -731,8 +731,8 @@ def check_profile(name, p, b):
     pts = p["points"]
     if any(q["type"] == "look" for q in pts) and not (p.get("only_focused") and b.supports_focus):
         add("warning", "look_without_focus",
-            "有视角区域时鼠标会被占用：建议开启仅聚焦指定窗口时生效（set only-focused true），"
-            "否则切到别的窗口鼠标仍被占用，只能按显示鼠标的键或用开关热键")
+            "视角模式会占用鼠标和触控板，可用显示鼠标的键恢复普通光标，或用开关热键关闭映射。"
+            "支持焦点跟踪的桌面可以将映射限制在指定窗口（set only-focused true）")
     if not pts:
         add("warning", "no_points", "没有按键点")
     skills = [q for q in pts if q["type"] == "skill"]
@@ -857,7 +857,7 @@ def build_parser():
     a.add_argument("--sens", type=float, help="灵敏度（默认 1.0）")
     a.add_argument("--cancel", help="游戏里「取消施法」的位置 X,Y；按住时点右键取消")
     a.add_argument("--replace", action="store_true", help="按键已被别的按键点使用时，改绑到这里")
-    a = add.add_parser("look", help="视角区域（鼠标拖动视角）：X Y", parents=[common, target])
+    a = add.add_parser("look", help="视角区域（用鼠标或触控板拖动视角）：X Y", parents=[common, target])
     a.add_argument("x")
     a.add_argument("y")
     a.add_argument("--size", type=float, help="活动范围半径，占显示器高度的比例（默认 0.22）")

@@ -51,6 +51,7 @@ class AimRoutingTests(unittest.TestCase):
         eng.mapper = Mapper(self.touch, {"points": pts}, aspect=1.0)
         eng.passmouse, eng.mirror = Recorder(), Recorder()
         eng.mice_grabbed, eng.want_mouse_grab = {FakeMouse.fd}, True
+        eng.touchpads = {}
         eng.mouse_mode_now = "buttons"
         eng.cursor_tap = False
         eng.dev_down, eng.aim_buttons, eng.passmouse_down = {}, set(), set()
