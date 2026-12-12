@@ -22,6 +22,7 @@ from evdev import ecodes as e, UInput
 from . import desktop
 from .mapper import Mapper, keycode
 from .touch import TouchScreen
+from .touchpad import TouchpadMotion
 
 OWN_PREFIX = "key2touch"
 
@@ -172,7 +173,8 @@ class Engine:
         self.pass_down = {}  # fd -> keycodes currently held via the passthrough device
         self.dev_down = {}  # fd -> every keycode currently held on that device
         self.kbds = {}  # fd -> InputDevice
-        self.mice = {}  # fd -> InputDevice; grabbed only while camera mode is on
+        self.mice = {}  # fd -> pointer InputDevice
+        self.touchpads = {}  # fd -> TouchpadMotion; grabbed only in camera mode
         self.mice_grabbed = set()
         self.want_mouse_grab = False
         self.mouse_mode_now = None
@@ -225,18 +227,21 @@ class Engine:
                 dev = evdev.InputDevice(path)
             except OSError:
                 continue
-            if is_mouse(dev):
-                self.mice[dev.fd] = dev
-                if self.want_mouse_grab:
-                    self.try_grab_mouse(dev)
+            if is_keyboard(dev):
+                self.kbds[dev.fd] = dev
+                if self.want_grab:
+                    self.try_grab(dev)
+                self.emit_state()
                 continue
-            if not is_keyboard(dev):
+            touchpad = None if dev.name.startswith(OWN_PREFIX) else TouchpadMotion.detect(dev)
+            if touchpad is None and not is_mouse(dev):
                 dev.close()
                 continue
-            self.kbds[dev.fd] = dev
-            if self.want_grab:
-                self.try_grab(dev)
-            self.emit_state()
+            self.mice[dev.fd] = dev
+            if touchpad is not None:
+                self.touchpads[dev.fd] = touchpad
+            if self.want_mouse_grab:
+                self.try_grab_mouse(dev)
         for path in self.paths - nodes:
             self.paths.discard(path)
             for fd, dev in list(self.kbds.items()) + list(self.mice.items()):
@@ -245,6 +250,7 @@ class Engine:
 
     def drop(self, fd):
         dev = self.kbds.pop(fd, None) or self.mice.pop(fd, None)
+        self.touchpads.pop(fd, None)
         self.grabbed_fds.discard(fd)
         self.mice_grabbed.discard(fd)
         # An unplugged keyboard never sends its releases: lift everything it
@@ -327,9 +333,17 @@ class Engine:
         # release is swallowed and the button sticks in the compositor.
         if dev.fd in self.mice_grabbed or time.monotonic() < self.devices_ready_at:
             return
+        touchpad = self.touchpads.get(dev.fd)
+        if touchpad is not None and self.mouse_mode_now != "look":
+            return
         try:
             if dev.active_keys():
                 return
+            if touchpad is not None:
+                # Discard reports already delivered to the desktop.
+                while dev.read_one() is not None:
+                    pass
+                touchpad.start(dev)
             dev.grab()
             if dev.active_keys():
                 dev.ungrab()
@@ -363,22 +377,27 @@ class Engine:
         if mode != "look" and self.mapper.look:
             self.mapper.look.reset()
         self.want_mouse_grab = mode is not None
-        if mode is not None:
-            for dev in self.mice.values():
-                self.try_grab_mouse(dev)
-        else:
+        if mode is None:
             for code in [c for c in self.mapper.fired if e.BTN_MISC <= c < e.KEY_OK]:
                 idx = self.mapper.key(code, 0)  # mouse-button taps
                 if idx is not None:
                     self.emit(ev="key", code=code, idx=idx, down=False)
             self.mirror.release_all()
             self._release_passmouse()
-            for fd in self.mice_grabbed:
+        for fd in tuple(self.mice_grabbed):
+            if mode is None or (mode == "buttons" and fd in self.touchpads):
                 try:
                     self.mice[fd].ungrab()
                 except (OSError, KeyError):
                     pass
-            self.mice_grabbed.clear()
+                self.mice_grabbed.discard(fd)
+                if fd in self.touchpads:
+                    for code in self.dev_down.pop(fd, ()):
+                        self.mirror.key(code, 0)
+                    self.mirror.syn()
+        if mode is not None:
+            for dev in self.mice.values():
+                self.try_grab_mouse(dev)
         self.emit_state()
 
     def _release_passmouse(self):
@@ -403,11 +422,24 @@ class Engine:
                 self.try_grab_mouse(dev)
             return
         look = self.mouse_mode_now == "look"
+        touchpad = self.touchpads.get(dev.fd)
         dx = dy = 0
         ax = ay = 0  # motion while a skill key is held: aims it
         out = False  # anything written to the virtual mouse
         for ev in events:
             aiming = bool(self.mapper.aiming)
+            if touchpad is not None:
+                delta = touchpad.feed(ev)
+                if delta is not None:
+                    mx, my = delta
+                    if aiming:
+                        ax += mx
+                        ay += my
+                    else:
+                        dx += mx
+                        dy += my
+                if ev.type != e.EV_KEY or not e.BTN_MOUSE <= ev.code < e.BTN_JOYSTICK:
+                    continue
             if ev.type == e.EV_REL:
                 if aiming and ev.code in (e.REL_X, e.REL_Y):
                     if ev.code == e.REL_X:

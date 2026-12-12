@@ -241,7 +241,7 @@ class Overlay(Gtk.Window):
         joy = Gtk.Button(label="＋ 摇杆")
         joy.connect("clicked", self.add_joystick)
         bar.append(joy)
-        look = Gtk.Button(label="＋ 视角", tooltip_text="用鼠标拖动视角（每个配置一个）")
+        look = Gtk.Button(label="＋ 视角", tooltip_text="用鼠标或触控板拖动视角（每个配置一个）")
         look.connect("clicked", self.add_look)
         bar.append(look)
 
@@ -417,7 +417,7 @@ class Overlay(Gtk.Window):
         self.area.queue_draw()
 
     def _look_panel(self, p):
-        self.panel.append(self._caption("游戏里移动鼠标即拖动视角；松开一会儿手指会抬起"))
+        self.panel.append(self._caption("移动鼠标或在触控板上单指滑动，即可拖动视角"))
         self.panel.append(self._caption("显示鼠标（点界面用）的按键"))
         binding = self.binding is not None and self.binding[0] == self.sel
         b = Gtk.Button(label="按下按键…" if binding else key_label(p.get("cursor_key")))
